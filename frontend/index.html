@@ -371,9 +371,6 @@
                     </div>
                     <button type="submit" class="btn btn-primary btn-block">Login</button>
                 </form>
-<p class="mt-20" style="color: #a0aec0; font-size: 0.85rem; text-align: center;">
-                     Demo: <strong>marcel</strong> / <strong>alan@2020</strong>
-                 </p>
             </div>
         </div>
 
@@ -654,6 +651,16 @@
                         <option value="Grade 5">Grade 5</option>
                         <option value="Grade 6">Grade 6</option>
                     </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Email</label>
+                        <input type="email" id="memberEmail" placeholder="optional">
+                    </div>
+                    <div class="form-group">
+                        <label>Phone</label>
+                        <input type="tel" id="memberPhone" placeholder="optional">
+                    </div>
                 </div>
                 <button type="submit" class="btn btn-success btn-block">Add Member</button>
             </form>
@@ -1054,7 +1061,9 @@
             e.preventDefault();
             const data = {
                 full_name: document.getElementById('memberName').value,
-                grade_class: document.getElementById('memberGrade').value
+                grade_class: document.getElementById('memberGrade').value,
+                email: document.getElementById('memberEmail').value,
+                phone: document.getElementById('memberPhone').value
             };
 
             try {
@@ -1103,6 +1112,8 @@
                     <p style="color: #718096; margin-bottom: 20px;">${member.student_id}</p>
                     <div class="dashboard-grid" style="margin-bottom: 20px;">
                         <div class="stat-card"><h3>Grade</h3><div class="value" style="font-size: 1.2rem;">${member.grade_class}</div></div>
+                        ${member.email ? `<div class="stat-card"><h3>Email</h3><div class="value" style="font-size: 1rem;"><a href="mailto:${member.email}" style="color: #667eea; text-decoration: none;">${member.email}</a></div></div>` : ''}
+                        ${member.phone ? `<div class="stat-card"><h3>Phone</h3><div class="value" style="font-size: 1rem;"><a href="tel:${member.phone}" style="color: #667eea; text-decoration: none;">${member.phone}</a></div></div>` : ''}
                     </div>
                     ${hasOverdue ? '<p style="color: #f56565; margin-bottom: 20px;"><strong>⚠️ This member has overdue books</strong></p>' : ''}
                     <h3 style="margin-bottom: 15px;">Transaction History</h3>
