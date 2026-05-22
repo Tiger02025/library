@@ -2,6 +2,32 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const { Pool } = require('pg');
+const { parse: parseDBUrl } = require('pg-connection-string');
+
+// Build pool config from DATABASE_URL (preferred) or individual env vars
+function getDatabaseConfig() {
+  const dbUrl = process.env.DATABASE_URL;
+  if (dbUrl) {
+    const parsed = parseDBUrl(dbUrl);
+    return {
+      host: parsed.host || undefined,
+      port: parsed.port ? parseInt(parsed.port) : undefined,
+      database: parsed.database || undefined,
+      user: parsed.user || undefined,
+      password: parsed.password || undefined,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 10000
+    };
+  }
+  return {
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT) || 5432,
+    database: process.env.DB_NAME || 'school_library',
+    user: process.env.DB_USER || 'postgres',
+    password: process.env.DB_PASSWORD || 'postgres',
+    connectionTimeoutMillis: 5000
+  };
+}
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 require('dotenv').config();
@@ -11,13 +37,7 @@ const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'school-library-secret-2026';
 
 // Database connection pool
-const pool = new Pool({
-  host: process.env.DB_HOST || 'localhost',
-  port: process.env.DB_PORT || 5432,
-  database: process.env.DB_NAME || 'school_library',
-  user: process.env.DB_USER || 'postgres',
-  password: process.env.DB_PASSWORD || 'postgres'
-});
+const pool = new Pool(getDatabaseConfig());
 
 // Middleware
 app.use(cors());
@@ -26,23 +46,111 @@ app.use(express.json());
 // Serve static frontend files
 app.use(express.static(path.join(__dirname, 'frontend')));
 
-// Database initialization — always reset to clean state
+// Database initialization — create schema, then wipe all data for a clean start
 const initDB = async () => {
   try {
-    // Always wipe all tables for a fresh start
+    // 1. Create all tables if they don't exist
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS admins (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(100) UNIQUE NOT NULL,
+        password VARCHAR(255) NOT NULL,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        full_name VARCHAR(255),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS books (
+        id SERIAL PRIMARY KEY,
+        book_code VARCHAR(50) UNIQUE NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        author VARCHAR(255) NOT NULL,
+        isbn VARCHAR(20),
+        genre VARCHAR(100),
+        total_copies INTEGER DEFAULT 1,
+        available_copies INTEGER DEFAULT 1,
+        shelf_location VARCHAR(50),
+        daily_rental_price DECIMAL(10,2) DEFAULT 0,
+        added_by VARCHAR(100),
+        added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS members (
+        id SERIAL PRIMARY KEY,
+        student_id VARCHAR(50) UNIQUE NOT NULL,
+        full_name VARCHAR(255) NOT NULL,
+        grade_class VARCHAR(50),
+        email VARCHAR(255),
+        phone VARCHAR(20),
+        status VARCHAR(20) DEFAULT 'active',
+        registration_date DATE DEFAULT CURRENT_DATE,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS transactions (
+        id SERIAL PRIMARY KEY,
+        transaction_type VARCHAR(20) NOT NULL,
+        book_id INTEGER REFERENCES books(id),
+        member_id INTEGER REFERENCES members(id),
+        user_id INTEGER,
+        issue_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        due_date TIMESTAMP NOT NULL,
+        return_date TIMESTAMP,
+        status VARCHAR(20) DEFAULT 'active',
+        rental_price_per_day DECIMAL(10,2) DEFAULT 0,
+        total_rental_cost DECIMAL(10,2) DEFAULT 0,
+        fine_amount DECIMAL(10,2) DEFAULT 0,
+        fine_paid BOOLEAN DEFAULT FALSE,
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id SERIAL PRIMARY KEY,
+        action_type VARCHAR(50) NOT NULL,
+        entity_type VARCHAR(50),
+        entity_id INTEGER,
+        user_id INTEGER,
+        admin_id INTEGER,
+        description TEXT,
+        details JSONB,
+        ip_address VARCHAR(45),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS fines (
+        id SERIAL PRIMARY KEY,
+        transaction_id INTEGER REFERENCES transactions(id),
+        member_id INTEGER REFERENCES members(id),
+        amount DECIMAL(10,2) NOT NULL,
+        reason VARCHAR(255),
+        days_overdue INTEGER DEFAULT 0,
+        status VARCHAR(20) DEFAULT 'pending',
+        paid_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    // 2. Wipe all data for a clean start
     await pool.query(`
       TRUNCATE activity_logs, fines, transactions, members, books, admins
       RESTART IDENTITY
     `);
 
-    // Re-seed default admin
+    // 3. Re-seed default admin
     const hashedPassword = await bcrypt.hash('alan@2020', 10);
     await pool.query(
       'INSERT INTO admins (username, password, email, full_name) VALUES ($1, $2, $3, $4)',
       ['marcel', hashedPassword, 'marcel@school.edu', 'Marcel Administrator']
     );
 
-    console.log('Database reset — all data cleared, admin re-seeded.');
+    console.log('Database ready — all data cleared, admin re-seeded.');
     useDatabase = true;
   } catch (error) {
     console.log('⚠️ Database not available — using in-memory mode.');
